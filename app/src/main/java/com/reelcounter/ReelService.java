@@ -3,6 +3,8 @@ package com.reelcounter;
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.SuppressLint;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.util.DisplayMetrics;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.SystemClock;
@@ -17,9 +19,10 @@ import android.widget.Toast;
 import android.widget.TextView;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
- * Counts a reel each time a full-screen video pager in Facebook, Instagram or YouTube
+ * Counts a reel each time a full-screen video pager in Facebook, Instagram, YouTube or TikTok
  * settles on a new item, and shows today's count in a floating bubble over that app.
  * It reads scroll positions and which app is in front, not the text or pictures on screen.
  * shortcut: heuristic, not an official API; a feed post that fills the whole screen can
@@ -27,6 +30,9 @@ import java.util.Map;
  */
 public class ReelService extends AccessibilityService {
     private final Map<String, Integer> lastIndex = new HashMap<>();
+    private final Map<String, Integer> scrolledY = new HashMap<>(); // swipe distance not yet counted
+    // Internal names of the short-video players: YouTube calls Shorts "reel", Instagram calls Reels "clips".
+    private static final Pattern REEL_ID = Pattern.compile("reel|clips|shorts", Pattern.CASE_INSENSITIVE);
     private long lastCount;
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
@@ -37,14 +43,30 @@ public class ReelService extends AccessibilityService {
         switch (pkg) {
             case "com.facebook.katana":
             case "com.facebook.lite": return "fb";
-            case "com.instagram.android": return "ig";
+            case "com.instagram.android":
+            case "com.instagram.lite": return "ig";
             case "com.google.android.youtube": return "yt";
+            case "com.zhiliaoapp.musically":
+            case "com.ss.android.ugc.trill":
+            case "com.zhiliaoapp.musically.go": return "tt";
             default: return null;
         }
     }
 
     private static String name(String plat) {
-        return plat.equals("fb") ? "Facebook" : plat.equals("ig") ? "Instagram" : "YouTube";
+        switch (plat) {
+            case "fb": return "Facebook";
+            case "ig": return "Instagram";
+            case "tt": return "TikTok";
+            default: return "YouTube";
+        }
+    }
+
+    /** Is the scrolled view a full-screen short-video player rather than a feed? */
+    static boolean reelView(String plat, String viewId, int viewH, int screenH) {
+        if (plat.equals("tt")) return true; // TikTok's main screens are all short videos
+        if (viewId != null && REEL_ID.matcher(viewId).find()) return true;
+        return viewH >= screenH * 0.9; // feeds sit between a top bar and the bottom tabs
     }
 
     @Override
@@ -55,7 +77,10 @@ public class ReelService extends AccessibilityService {
 
         int type = e.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            if (plat != null && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastIndex.remove(plat); // new screen
+            if (plat != null && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) { // new screen
+                lastIndex.remove(plat);
+                scrolledY.remove(plat);
+            }
             // Events come from pop-ups and system parts too, so ask which app the user is actually in.
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null || root.getPackageName() == null) return; // unknown for a moment: leave the bubble as it is
@@ -65,23 +90,41 @@ public class ReelService extends AccessibilityService {
         }
         if (plat == null || type != AccessibilityEvent.TYPE_VIEW_SCROLLED) return;
 
+        AccessibilityNodeInfo src = e.getSource();
+        String viewId = src == null ? null : src.getViewIdResourceName();
+        Rect box = new Rect();
+        if (src != null) src.getBoundsInScreen(box);
+        DisplayMetrics real = new DisplayMetrics();
+        ((WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
+        boolean reel = reelView(plat, viewId, box.height(), real.heightPixels);
+
         int from = e.getFromIndex(), to = e.getToIndex();
         boolean newReel = false;
         if (from >= 0 && to >= 0) {
-            if (from == to) { // one item fills the view: a reel; several visible means a feed
+            // One item filling the view is a reel (Facebook). Video players keep the next video
+            // loaded just off screen, so there the first visible item changing means a new reel.
+            if (from == to || reel) {
                 Integer prev = lastIndex.put(plat, from);
                 newReel = prev == null || prev != from;
             }
         } else if (Build.VERSION.SDK_INT >= 28) {
-            // No item positions reported: treat a scroll of over half the screen as a swipe.
-            int h = getResources().getDisplayMetrics().heightPixels;
-            newReel = Math.abs(e.getScrollDeltaY()) > h / 2;
+            int dy = e.getScrollDeltaY();
+            if (plat.equals("fb")) {
+                // Unchanged from the version that works on Facebook.
+                newReel = Math.abs(dy) > getResources().getDisplayMetrics().heightPixels / 2;
+            } else if (reel) {
+                // Add up the swipe; a swipe that springs back cancels itself out.
+                int h = real.heightPixels, sum = scrolledY.containsKey(plat) ? scrolledY.get(plat) + dy : dy;
+                if (Math.abs(sum) >= h * 0.6) { newReel = true; sum -= Integer.signum(sum) * h; }
+                scrolledY.put(plat, sum);
+            }
         }
         long now = SystemClock.elapsedRealtime();
         boolean count = newReel && now - lastCount >= 600; // one swipe sends several events
         if (Build.VERSION.SDK_INT >= 28)
             Counts.log(this, plat + " scroll " + e.getClassName() + " from=" + from + " to=" + to
-                    + " items=" + e.getItemCount() + " dy=" + e.getScrollDeltaY() + (count ? " COUNTED" : ""));
+                    + " items=" + e.getItemCount() + " dy=" + e.getScrollDeltaY() + " id=" + viewId
+                    + " h=" + (100 * box.height() / Math.max(1, real.heightPixels)) + "%" + (count ? " COUNTED" : ""));
         if (!count) return;
         lastCount = now;
         Counts.add(this, plat);
@@ -101,7 +144,7 @@ public class ReelService extends AccessibilityService {
             bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             bubble.setPadding(dp(14), dp(8), dp(14), dp(8));
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xE6FF4F00);
+            bg.setColor(0xF21877F2);
             bg.setCornerRadius(dp(20));
             bubble.setBackground(bg);
             lp = new WindowManager.LayoutParams(

@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /** Automatic reel counts per platform, kept as "total:fb" and "2026-12-19:fb" keys. */
 final class Counts {
-    static final String[] PLATS = {"fb", "yt", "ig"};
+    static final String[] PLATS = {"fb", "yt", "ig", "tt"};
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("auto_counts", Context.MODE_PRIVATE);

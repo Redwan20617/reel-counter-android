@@ -1,6 +1,11 @@
+<!-- Older Android (before 8.0): round icon with the same artwork. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF4F00" android:pathData="M54,0a54,54 0,1 1,0 108a54,54 0,1 1,0 -108z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M30,62h12v18h-12z M48,44h12v36h-12z M66,30h12v50h-12z"/>
+    <path android:fillColor="#1877F2" android:pathData="M54,0a54,54 0,1 1,0 108a54,54 0,1 1,0 -108z"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5"
+        android:pathData="M42,30h20a6,6 0,0 1,6 6v38a6,6 0,0 1,-6 6h-20a6,6 0,0 1,-6 -6v-38a6,6 0,0 1,6 -6z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M47,45L60,55L47,65Z"/>
+    <path android:fillColor="#FF3B30" android:pathData="M70,24a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:pathData="M70,29v10M65,34h10"/>
 </vector>
