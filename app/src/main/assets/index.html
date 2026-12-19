@@ -46,6 +46,9 @@ li:first-child{border-top:0}
 li a{color:var(--ink);overflow-wrap:anywhere;font-size:14px}
 li input{padding:6px 8px}
 li button{padding:0;min-height:40px}
+[hidden]{display:none!important}
+.auto{margin-bottom:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.auto p{margin:0}
 .empty{padding:20px;color:var(--dim);text-align:center}
 @media(max-width:520px){li{grid-template-columns:auto minmax(0,1fr) 44px}li input{grid-column:2/3}}
 </style>
@@ -56,6 +59,7 @@ li button{padding:0;min-height:40px}
 <p class="sub">Paste reel links from Facebook, YouTube and Instagram. Each link is sorted by platform and counted once.</p>
 
 <div class="total"><b id="total">0</b><span id="totalv">reels counted</span></div>
+<div class="p auto" id="auto" hidden></div>
 <div class="grid" id="plats"></div>
 
 <h2>Add links</h2>
@@ -112,10 +116,20 @@ try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.items)S=s}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 
 const fmt=n=>n.toLocaleString();
+// Counts from the Android app's accessibility service; null in a plain browser.
+const auto=()=>{try{return window.Android?JSON.parse(Android.counts()):null}catch{return null}};
+window.onAuto=()=>render(); // called by the app when it comes back to the front
 function render(){
-  const cnt={},views={};
-  for(const k in P){cnt[k]=S.tap[k];views[k]=0}
-  for(const it of S.items){cnt[it.plat]++;views[it.plat]+=+it.views||0}
+  const cnt={},views={},links={},A=auto();
+  for(const k in P){links[k]=0;views[k]=0}
+  for(const it of S.items){links[it.plat]++;views[it.plat]+=+it.views||0}
+  for(const k in P)cnt[k]=links[k]+S.tap[k]+(A?A.total[k]:0);
+  if(A){
+    $('auto').hidden=false;
+    $('auto').innerHTML=A.on
+      ?'<p><b>Automatic counting is on.</b> Reels you swipe through in Facebook, Instagram and YouTube are counted.</p>'
+      :'<p><b>Automatic counting is off.</b> Turn it on to count reels as you swipe in the Facebook app.</p><button class="main" id="turnon">Turn on</button>';
+  }
   const total=Object.values(cnt).reduce((a,b)=>a+b,0),max=Math.max(1,...Object.values(cnt));
   const tv=Object.values(views).reduce((a,b)=>a+b,0);
   $('total').textContent=fmt(total);
@@ -124,7 +138,7 @@ function render(){
     <div class="p">
       <h3><span class="dot" style="background:${p.c}"></span>${p.name}</h3>
       <div class="n">${fmt(cnt[k])}</div>
-      <div class="v">${fmt(cnt[k]-S.tap[k])} from links · ${fmt(S.tap[k])} tapped${views[k]?' · '+fmt(views[k])+' views':''}</div>
+      <div class="v">${A?fmt(A.today[k])+' auto today · '+fmt(A.total[k])+' auto in all · ':''}${fmt(links[k])} from links · ${fmt(S.tap[k])} tapped${views[k]?' · '+fmt(views[k])+' views':''}</div>
       <div class="bar"><i style="width:${cnt[k]/max*100}%;background:${p.c}"></i></div>
       <div class="tap"><button data-tap="${k}" data-d="-1" aria-label="Minus one ${p.name}">−</button><button data-tap="${k}" data-d="1" aria-label="Plus one ${p.name}">+1</button></div>
     </div>`).join('');
@@ -156,6 +170,7 @@ $('add').onclick=()=>{
 };
 
 document.addEventListener('click',e=>{
+  if(e.target.id==='turnon'){Android.openSettings();return}
   const t=e.target.closest('[data-tap],[data-del]');if(!t)return;
   if(t.dataset.tap){const k=t.dataset.tap;S.tap[k]=Math.max(0,S.tap[k]+ +t.dataset.d)}
   else S.items=S.items.filter(i=>i.key!==t.dataset.del);
@@ -169,7 +184,7 @@ document.addEventListener('change',e=>{
 let armed=false;
 $('clear').onclick=()=>{
   if(!armed){armed=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{armed=false;$('clear').textContent='Clear all'},3000);return}
-  S={items:[],tap:{fb:0,yt:0,ig:0}};armed=false;$('clear').textContent='Clear all';save();render();
+  S={items:[],tap:{fb:0,yt:0,ig:0}};window.Android?.reset();armed=false;$('clear').textContent='Clear all';save();render();
 };
 $('copy').onclick=async()=>{
   const csv='platform,url,views\n'+S.items.map(i=>[P[i.plat].name,'"'+i.url.replace(/"/g,'""')+'"',i.views||''].join(',')).join('\n');
