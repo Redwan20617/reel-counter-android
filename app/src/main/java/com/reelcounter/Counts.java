@@ -24,6 +24,10 @@ final class Counts {
         p.edit().putInt(day, p.getInt(day, 0) + 1).putInt(total, p.getInt(total, 0) + 1).apply();
     }
 
+    static int today(Context c, String plat) {
+        return prefs(c).getInt(today() + ":" + plat, 0);
+    }
+
     static String json(Context c, boolean on) {
         SharedPreferences p = prefs(c);
         String d = today();

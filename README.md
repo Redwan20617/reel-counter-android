@@ -6,7 +6,9 @@ Counts Facebook, YouTube and Instagram reel links. The app is the web page in
 ## Automatic counting
 The app has an Accessibility service that counts a reel each time you swipe to a new
 one in Facebook (and Facebook Lite), Instagram or YouTube Shorts. It reads only scroll
-positions, not screen content, and the counts stay on the phone. Counts are estimates.
+positions and which app is open, not screen content, and the counts stay on the phone.
+Counts are estimates. While Facebook, Instagram or YouTube is open, a draggable orange
+bubble shows that app's count for today, updating live.
 
 Turn it on: open the app, tap **Turn on**, choose **Reel counter** and switch it on.
 On Android 13 and later, a sideloaded app's switch is greyed out at first: open
