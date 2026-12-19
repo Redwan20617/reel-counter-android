@@ -32,6 +32,12 @@ li:first-child{border-top:0}
 li div{flex:1}
 li small{display:block;color:var(--dim);font-size:13px}
 li .c{flex:none;font-size:22px;font-weight:700}
+#days li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+#days .c{font-size:18px}
+.bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.empty{color:var(--dim);border:0}
+.nw{white-space:nowrap}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;color:var(--dim);font-size:14px}
 .foot button{background:none;color:var(--dim);font-weight:500;padding:0 4px}
 details{color:var(--dim);font-size:14px}
@@ -48,11 +54,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--
   <section class="card status" id="status"></section>
   <section class="card today">
     <div class="n" id="today">0</div>
-    <p>reels watched today</p>
+    <p>reels watched today · starts again from 0 at midnight</p>
   </section>
   <section class="card">
     <h2>By app</h2>
     <ul id="apps"></ul>
+  </section>
+  <section class="card">
+    <h2>History</h2>
+    <ul id="days"></ul>
   </section>
   <div class="foot">
     <span id="alltime"></span>
@@ -71,7 +81,16 @@ const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString();
 const zero={fb:0,yt:0,ig:0,tt:0};
 // Counts come from the app's accessibility service; in a plain browser there is none.
-const get=()=>{try{if(window.Android)return JSON.parse(Android.counts())}catch{}return{on:false,today:zero,total:zero,none:true}};
+const get=()=>{try{if(window.Android)return JSON.parse(Android.counts())}catch{}return{on:false,today:zero,total:zero,days:[],none:true}};
+const pad=n=>String(n).padStart(2,'0');
+const dayKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+function dayLabel(key){
+  const now=new Date(),y=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1);
+  if(key===dayKey(now))return'Today';
+  if(key===dayKey(y))return'Yesterday';
+  const [Y,M,D]=key.split('-').map(Number); // local date: "2026-12-19" alone would parse as UTC
+  return new Date(Y,M-1,D).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+}
 
 function render(){
   const A=get(),sum=o=>APPS.reduce((s,[k])=>s+(o[k]||0),0);
@@ -86,6 +105,12 @@ function render(){
     <li><span class="ic" style="background:${col}">${letter}</span>
     <div>${name}<small>${fmt(A.total[k]||0)} in all</small></div>
     <span class="c">${fmt(A.today[k]||0)}</span></li>`).join('');
+  const days=A.days||[],dsum=d=>APPS.reduce((s,[k])=>s+(d[k]||0),0),max=Math.max(1,...days.map(dsum));
+  $('days').innerHTML=days.length?days.map(d=>{const t=dsum(d);return`
+    <li><div>${dayLabel(d.d)}<small>${APPS.filter(([k])=>d[k]).map(([k,n])=>'<span class="nw">'+n+' '+fmt(d[k])+'</span>').join(' · ')||'No reels'}</small></div>
+    <span class="c">${fmt(t)}</span>
+    <div class="bar" style="width:${t/max*100}%">${APPS.map(([k,,c])=>d[k]?`<i style="width:${d[k]/Math.max(1,t)*100}%;background:${c}"></i>`:'').join('')}</div></li>`}).join('')
+    :'<li class="empty">Days you watch reels will appear here.</li>';
   $('alltime').textContent=fmt(sum(A.total))+' reels in all';
   try{$('log').textContent=window.Android?.log()||'Nothing logged yet.'}catch{}
 }

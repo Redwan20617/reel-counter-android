@@ -78,7 +78,7 @@ public class ReelService extends AccessibilityService {
         int type = e.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             if (plat != null && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) { // new screen
-                lastIndex.remove(plat);
+                lastIndex.keySet().removeIf(k -> k.startsWith(plat + "|"));
                 scrolledY.remove(plat);
             }
             // Events come from pop-ups and system parts too, so ask which app the user is actually in.
@@ -99,13 +99,20 @@ public class ReelService extends AccessibilityService {
         boolean reel = reelView(plat, viewId, box.height(), real.heightPixels);
 
         int from = e.getFromIndex(), to = e.getToIndex();
+        // Now that hidden views report too, skip sideways carousels (stories, chips).
+        if (Build.VERSION.SDK_INT >= 28) {
+            int dx = e.getScrollDeltaX(), dy0 = e.getScrollDeltaY();
+            if (dx != -1 && Math.abs(dx) > Math.abs(dy0)) return;
+        }
+        // Each scrolling view keeps its own position, so a small list can't look like a reel change.
+        String viewKey = plat + "|" + e.getClassName() + "|" + viewId + "|" + box.top + "|" + box.height();
         boolean newReel = false;
         if (from >= 0 && to >= 0) {
             // One item filling the view is a reel (Facebook). Video players keep the next video
             // loaded just off screen, so there the first visible item changing means a new reel.
             if (from == to || reel) {
-                Integer prev = lastIndex.put(plat, from);
-                newReel = prev == null || prev != from;
+                Integer prev = lastIndex.put(viewKey, from);
+                newReel = prev == null ? reel : prev != from;
             }
         } else if (Build.VERSION.SDK_INT >= 28) {
             int dy = e.getScrollDeltaY();

@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 /** Automatic reel counts per platform, kept as "total:fb" and "2026-12-19:fb" keys. */
 final class Counts {
@@ -37,7 +39,30 @@ final class Counts {
             today.append('"').append(k).append("\":").append(p.getInt(d + ":" + k, 0));
             total.append('"').append(k).append("\":").append(p.getInt("total:" + k, 0));
         }
-        return "{\"on\":" + on + ",\"today\":{" + today + "},\"total\":{" + total + "}}";
+        return "{\"on\":" + on + ",\"today\":{" + today + "},\"total\":{" + total + "},\"days\":"
+                + days(p.getAll(), 60) + "}";
+    }
+
+    /** Daily counts, newest first: [{"d":"2026-12-19","fb":3,"yt":1,...},...]. A new date key starts each day at zero. */
+    static String days(Map<String, ?> all, int limit) {
+        TreeMap<String, int[]> byDay = new TreeMap<>();
+        for (Map.Entry<String, ?> en : all.entrySet()) {
+            String[] parts = en.getKey().split(":");
+            if (parts.length != 2 || !parts[0].matches("\\d{4}-\\d{2}-\\d{2}") || !(en.getValue() instanceof Integer)) continue;
+            for (int i = 0; i < PLATS.length; i++)
+                if (PLATS[i].equals(parts[1]))
+                    byDay.computeIfAbsent(parts[0], k -> new int[PLATS.length])[i] = (Integer) en.getValue();
+        }
+        StringBuilder out = new StringBuilder("[");
+        for (String d : byDay.descendingKeySet()) {
+            if (limit-- == 0) break;
+            if (out.length() > 1) out.append(',');
+            out.append("{\"d\":\"").append(d).append('"');
+            int[] n = byDay.get(d);
+            for (int i = 0; i < PLATS.length; i++) out.append(",\"").append(PLATS[i]).append("\":").append(n[i]);
+            out.append('}');
+        }
+        return out.append(']').toString();
     }
 
     /** Keeps the last 40 lines of what the service saw, for the diagnostics box in the app. */
