@@ -40,6 +40,20 @@ final class Counts {
         return "{\"on\":" + on + ",\"today\":{" + today + "},\"total\":{" + total + "}}";
     }
 
+    /** Keeps the last 40 lines of what the service saw, for the diagnostics box in the app. */
+    static synchronized void log(Context c, String line) {
+        String old = prefs(c).getString("log", "");
+        String t = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String all = t + " " + line + "\n" + old;
+        int cut = 0;
+        for (int i = 0; i < 40 && cut >= 0; i++) cut = all.indexOf('\n', cut + 1);
+        prefs(c).edit().putString("log", cut > 0 ? all.substring(0, cut + 1) : all).apply();
+    }
+
+    static String log(Context c) {
+        return prefs(c).getString("log", "");
+    }
+
     static void reset(Context c) {
         prefs(c).edit().clear().apply();
     }

@@ -49,6 +49,7 @@ li button{padding:0;min-height:40px}
 [hidden]{display:none!important}
 .auto{margin-bottom:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .auto p{margin:0}
+details{margin-top:24px}summary{cursor:pointer;min-height:44px;line-height:44px}pre{white-space:pre-wrap;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere}
 .empty{padding:20px;color:var(--dim);text-align:center}
 @media(max-width:520px){li{grid-template-columns:auto minmax(0,1fr) 44px}li input{grid-column:2/3}}
 </style>
@@ -74,6 +75,10 @@ li button{padding:0;min-height:40px}
   <button id="clear">Clear all</button>
 </div>
 <ul id="list"></ul>
+<details id="diag" hidden><summary>Diagnostics</summary>
+<p class="msg">If reels are not counted, swipe a few reels in Facebook, come back here, tap Copy log and send it to whoever is fixing the app.</p>
+<div class="row"><button id="copylog">Copy log</button></div>
+<pre id="log"></pre></details>
 </main>
 
 <script>
@@ -125,7 +130,8 @@ function render(){
   for(const it of S.items){links[it.plat]++;views[it.plat]+=+it.views||0}
   for(const k in P)cnt[k]=links[k]+S.tap[k]+(A?A.total[k]:0);
   if(A){
-    $('auto').hidden=false;
+    $('auto').hidden=false;$('diag').hidden=false;
+    try{$('log').textContent=Android.log()||'Nothing logged yet.'}catch{}
     $('auto').innerHTML=A.on
       ?'<p><b>Automatic counting is on.</b> Reels you swipe through in Facebook, Instagram and YouTube are counted.</p>'
       :'<p><b>Automatic counting is off.</b> Turn it on to count reels as you swipe in the Facebook app.</p><button class="main" id="turnon">Turn on</button>';
@@ -185,6 +191,11 @@ let armed=false;
 $('clear').onclick=()=>{
   if(!armed){armed=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{armed=false;$('clear').textContent='Clear all'},3000);return}
   S={items:[],tap:{fb:0,yt:0,ig:0}};window.Android?.reset();armed=false;$('clear').textContent='Clear all';save();render();
+};
+$('copylog').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('log').textContent);$('copylog').textContent='Copied'}
+  catch{getSelection().selectAllChildren($('log'));$('copylog').textContent='Select the text and copy it'}
+  setTimeout(()=>$('copylog').textContent='Copy log',2500);
 };
 $('copy').onclick=async()=>{
   const csv='platform,url,views\n'+S.items.map(i=>[P[i.plat].name,'"'+i.url.replace(/"/g,'""')+'"',i.views||''].join(',')).join('\n');

@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     /** Called from the page as window.Android. */
     class Bridge {
         @JavascriptInterface public String counts() { return Counts.json(MainActivity.this, serviceOn()); }
+        @JavascriptInterface public String log() { return Counts.log(MainActivity.this); }
         @JavascriptInterface public void reset() { Counts.reset(MainActivity.this); }
         @JavascriptInterface public void openSettings() {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));

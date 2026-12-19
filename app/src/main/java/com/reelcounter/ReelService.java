@@ -12,6 +12,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Toast;
 import android.widget.TextView;
 import java.util.HashMap;
 import java.util.Map;
@@ -19,7 +21,7 @@ import java.util.Map;
 /**
  * Counts a reel each time a full-screen video pager in Facebook, Instagram or YouTube
  * settles on a new item, and shows today's count in a floating bubble over that app.
- * It reads only scroll positions and which app is in front, never what is on screen.
+ * It reads scroll positions and which app is in front, not the text or pictures on screen.
  * shortcut: heuristic, not an official API; a feed post that fills the whole screen can
  * count as a reel, and an app update can change the views it relies on.
  */
@@ -29,6 +31,7 @@ public class ReelService extends AccessibilityService {
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
     private TextView bubble;
+    private String visible; // platform the bubble is showing, or null; used only to log changes
 
     static String platform(String pkg) {
         switch (pkg) {
@@ -50,34 +53,36 @@ public class ReelService extends AccessibilityService {
         String pkg = e.getPackageName().toString();
         String plat = platform(pkg);
 
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (plat != null) {
-                lastIndex.remove(plat); // new screen: start tracking afresh
-                show(plat);
-            } else if (!pkg.equals(getPackageName()) && !pkg.equals("com.android.systemui")
-                    && !pkg.contains("inputmethod") && !pkg.contains("keyboard")) {
-                // shortcut: guesses "left the app" from the package name; a pop-up from another app also hides it.
-                hide();
-            }
+        int type = e.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            if (plat != null && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastIndex.remove(plat); // new screen
+            // Events come from pop-ups and system parts too, so ask which app the user is actually in.
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null || root.getPackageName() == null) return; // unknown for a moment: leave the bubble as it is
+            String front = platform(root.getPackageName().toString());
+            if (front != null) show(front); else hide();
             return;
         }
-        if (plat == null || e.getEventType() != AccessibilityEvent.TYPE_VIEW_SCROLLED) return;
+        if (plat == null || type != AccessibilityEvent.TYPE_VIEW_SCROLLED) return;
 
         int from = e.getFromIndex(), to = e.getToIndex();
-        boolean newReel;
+        boolean newReel = false;
         if (from >= 0 && to >= 0) {
-            if (from != to) return; // several items visible: a feed, or a swipe still moving
-            Integer prev = lastIndex.put(plat, from);
-            newReel = prev == null || prev != from;
+            if (from == to) { // one item fills the view: a reel; several visible means a feed
+                Integer prev = lastIndex.put(plat, from);
+                newReel = prev == null || prev != from;
+            }
         } else if (Build.VERSION.SDK_INT >= 28) {
             // No item positions reported: treat a scroll of over half the screen as a swipe.
             int h = getResources().getDisplayMetrics().heightPixels;
             newReel = Math.abs(e.getScrollDeltaY()) > h / 2;
-        } else {
-            return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (!newReel || now - lastCount < 600) return; // one swipe sends several events
+        boolean count = newReel && now - lastCount >= 600; // one swipe sends several events
+        if (Build.VERSION.SDK_INT >= 28)
+            Counts.log(this, plat + " scroll " + e.getClassName() + " from=" + from + " to=" + to
+                    + " items=" + e.getItemCount() + " dy=" + e.getScrollDeltaY() + (count ? " COUNTED" : ""));
+        if (!count) return;
         lastCount = now;
         Counts.add(this, plat);
         show(plat);
@@ -120,14 +125,30 @@ public class ReelService extends AccessibilityService {
                     return true;
                 }
             });
-            wm.addView(bubble, lp);
+            try {
+                wm.addView(bubble, lp);
+            } catch (RuntimeException ex) {
+                Counts.log(this, "bubble failed: " + ex);
+                bubble = null;
+                return;
+            }
         }
         bubble.setText(name(plat) + " reels today: " + Counts.today(this, plat));
         bubble.setVisibility(View.VISIBLE);
+        if (!plat.equals(visible)) Counts.log(this, "bubble shown over " + name(plat));
+        visible = plat;
     }
 
     private void hide() {
         if (bubble != null) bubble.setVisibility(View.GONE);
+        if (visible != null) Counts.log(this, "bubble hidden");
+        visible = null;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        Counts.log(this, "service started");
+        Toast.makeText(this, "Reel counter is running", Toast.LENGTH_SHORT).show();
     }
 
     @Override
