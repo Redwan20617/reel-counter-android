@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reel counter</title>
+<meta name="claude:search" content="A reel counter that tallies short videos from Facebook, YouTube and Instagram. Paste reel or Shorts links and the page detects each platform, removes duplicates and shows a count per platform with bars, plus optional view totals you type in. Also has quick plus and minus tap counters. Similar to a link tracker or tally counter.">
+<link rel="preconnect" href="https://fonts.gstatic.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1e2023);--ink:light-dark(#111,#eee);--dim:light-dark(#5c6066,#9aa0a6);--line:light-dark(#d3d5d9,#2e3135);--acc:#ff4f00;--fb:#1877f2;--yt:#ff0000;--ig:#c13584}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:700;margin:0 0 4px}
+h2{font-size:20px;margin:0 0 12px}
+p.sub{color:var(--dim);margin:0 0 24px}
+.total{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.total b{font-size:clamp(56px,14vw,104px);line-height:1;font-weight:700;color:var(--acc)}
+.total span{color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-bottom:24px}
+.p{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.p h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.n{font-size:44px;font-weight:700;line-height:1.1;margin:6px 0 2px}
+.v{color:var(--dim);font-size:14px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%}
+.tap{display:flex;gap:8px}
+button{font:inherit;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--dim)}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+.tap button{flex:1;font-size:20px}
+textarea,input,select{font:inherit;font-size:16px;width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+textarea{min-height:110px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0;align-items:center}
+.msg{color:var(--dim);font-size:14px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 10px;align-items:center}
+.tools h2{margin:0;flex:1 1 200px}
+.tools select{width:auto}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
+li{display:grid;grid-template-columns:auto minmax(0,1fr) 120px 44px;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li a{color:var(--ink);overflow-wrap:anywhere;font-size:14px}
+li input{padding:6px 8px}
+li button{padding:0;min-height:40px}
+.empty{padding:20px;color:var(--dim);text-align:center}
+@media(max-width:520px){li{grid-template-columns:auto minmax(0,1fr) 44px}li input{grid-column:2/3}}
+</style>
+</head>
+<body>
+<main>
+<h1>Reel counter</h1>
+<p class="sub">Paste reel links from Facebook, YouTube and Instagram. Each link is sorted by platform and counted once.</p>
+
+<div class="total"><b id="total">0</b><span id="totalv">reels counted</span></div>
+<div class="grid" id="plats"></div>
+
+<h2>Add links</h2>
+<label for="links" class="msg">One or many links, separated by spaces or new lines</label>
+<textarea id="links" placeholder="https://www.instagram.com/reel/…&#10;https://youtube.com/shorts/…&#10;https://www.facebook.com/reel/…"></textarea>
+<div class="row"><button class="main" id="add">Count links</button><span class="msg" id="msg" aria-live="polite"></span></div>
+
+<div class="tools">
+  <h2>Counted links</h2>
+  <select id="filter" aria-label="Filter by platform"><option value="">All platforms</option></select>
+  <button id="copy">Copy CSV</button>
+  <button id="clear">Clear all</button>
+</div>
+<ul id="list"></ul>
+</main>
+
+<script>
+{
+const P={fb:{name:'Facebook',c:'var(--fb)'},yt:{name:'YouTube',c:'var(--yt)'},ig:{name:'Instagram',c:'var(--ig)'}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+// Returns {plat,key} or null; key is a normalized id so the same reel is not counted twice.
+function detect(raw){
+  let u;try{u=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw)}catch{return null}
+  const h=u.hostname.replace(/^(www|m|mobile|web)\./,''),path=u.pathname.replace(/\/+$/,'');
+  let m;
+  if(h==='youtu.be')return{plat:'yt',key:'yt:'+path.slice(1)};
+  if(/(^|\.)youtube\.com$/.test(h)){
+    if(m=path.match(/^\/(shorts|live|embed)\/([\w-]+)/))return{plat:'yt',key:'yt:'+m[2]};
+    if(u.searchParams.get('v'))return{plat:'yt',key:'yt:'+u.searchParams.get('v')};
+    return null;
+  }
+  if(/(^|\.)instagram\.com$/.test(h)&&(m=path.match(/\/(reels?|p|tv)\/([\w-]+)/)))return{plat:'ig',key:'ig:'+m[2]};
+  if(h==='fb.watch'&&path.length>1)return{plat:'fb',key:'fb:w'+path};
+  if(/(^|\.)(facebook|fb)\.com$/.test(h)){
+    if(m=path.match(/\/(reel|videos|watch)\/(?:[^/]+\/)?(\d+)/))return{plat:'fb',key:'fb:'+m[2]};
+    if(u.searchParams.get('v'))return{plat:'fb',key:'fb:'+u.searchParams.get('v')};
+    if(/\/share\/(r|v)\//.test(path))return{plat:'fb',key:'fb:s'+path};
+  }
+  return null;
+}
+// self-check
+console.assert(detect('https://youtube.com/shorts/abc123?si=x').key==='yt:abc123');
+console.assert(detect('youtu.be/abc123').key==='yt:abc123');
+console.assert(detect('https://www.instagram.com/reel/C1x_Y/?igsh=1').key==='ig:C1x_Y');
+console.assert(detect('https://www.facebook.com/reel/123456').key==='fb:123456');
+console.assert(detect('https://m.facebook.com/watch/?v=987').key==='fb:987');
+console.assert(detect('https://example.com/reel/1')===null);
+
+const KEY='reel-counter-v1';
+let S={items:[],tap:{fb:0,yt:0,ig:0}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.items)S=s}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+
+const fmt=n=>n.toLocaleString();
+function render(){
+  const cnt={},views={};
+  for(const k in P){cnt[k]=S.tap[k];views[k]=0}
+  for(const it of S.items){cnt[it.plat]++;views[it.plat]+=+it.views||0}
+  const total=Object.values(cnt).reduce((a,b)=>a+b,0),max=Math.max(1,...Object.values(cnt));
+  const tv=Object.values(views).reduce((a,b)=>a+b,0);
+  $('total').textContent=fmt(total);
+  $('totalv').textContent=(total===1?'reel':'reels')+' counted'+(tv?' · '+fmt(tv)+' views entered':'');
+  $('plats').innerHTML=Object.entries(P).map(([k,p])=>`
+    <div class="p">
+      <h3><span class="dot" style="background:${p.c}"></span>${p.name}</h3>
+      <div class="n">${fmt(cnt[k])}</div>
+      <div class="v">${fmt(cnt[k]-S.tap[k])} from links · ${fmt(S.tap[k])} tapped${views[k]?' · '+fmt(views[k])+' views':''}</div>
+      <div class="bar"><i style="width:${cnt[k]/max*100}%;background:${p.c}"></i></div>
+      <div class="tap"><button data-tap="${k}" data-d="-1" aria-label="Minus one ${p.name}">−</button><button data-tap="${k}" data-d="1" aria-label="Plus one ${p.name}">+1</button></div>
+    </div>`).join('');
+  const f=$('filter').value,rows=S.items.filter(it=>!f||it.plat===f);
+  $('list').innerHTML=rows.length?rows.map(it=>`
+    <li><span class="dot" style="background:${P[it.plat].c}" title="${P[it.plat].name}"></span>
+    <a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.url)}</a>
+    <input type="number" min="0" inputmode="numeric" placeholder="Views" aria-label="Views" data-views="${esc(it.key)}" value="${esc(it.views||'')}">
+    <button data-del="${esc(it.key)}" aria-label="Remove">✕</button></li>`).join('')
+    :'<li class="empty">No links yet. Paste some above.</li>';
+}
+
+$('filter').innerHTML+=Object.entries(P).map(([k,p])=>`<option value="${k}">${p.name}</option>`).join('');
+$('filter').onchange=render;
+
+$('add').onclick=()=>{
+  const parts=$('links').value.split(/\s+/).filter(Boolean);
+  if(!parts.length){$('msg').textContent='Paste at least one link.';return}
+  const have=new Set(S.items.map(i=>i.key));let added=0,dup=0;const bad=[];
+  for(const raw of parts){
+    const d=detect(raw);
+    if(!d){bad.push(raw);continue}
+    if(have.has(d.key)){dup++;continue}
+    have.add(d.key);S.items.unshift({...d,url:raw,views:''});added++;
+  }
+  $('msg').textContent=`${added} added`+(dup?`, ${dup} already counted`:'')+(bad.length?`, ${bad.length} not recognised`:'');
+  $('links').value=bad.join('\n'); // keep unrecognised ones so they can be fixed
+  save();render();
+};
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tap],[data-del]');if(!t)return;
+  if(t.dataset.tap){const k=t.dataset.tap;S.tap[k]=Math.max(0,S.tap[k]+ +t.dataset.d)}
+  else S.items=S.items.filter(i=>i.key!==t.dataset.del);
+  save();render();
+});
+document.addEventListener('change',e=>{
+  const k=e.target.dataset?.views;if(!k)return;
+  const it=S.items.find(i=>i.key===k);if(it){it.views=Math.max(0,parseInt(e.target.value)||0)||'';save();render()}
+});
+
+let armed=false;
+$('clear').onclick=()=>{
+  if(!armed){armed=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{armed=false;$('clear').textContent='Clear all'},3000);return}
+  S={items:[],tap:{fb:0,yt:0,ig:0}};armed=false;$('clear').textContent='Clear all';save();render();
+};
+$('copy').onclick=async()=>{
+  const csv='platform,url,views\n'+S.items.map(i=>[P[i.plat].name,'"'+i.url.replace(/"/g,'""')+'"',i.views||''].join(',')).join('\n');
+  try{await navigator.clipboard.writeText(csv);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy failed'}
+  setTimeout(()=>$('copy').textContent='Copy CSV',1500);
+};
+addEventListener('claude:export',e=>e.detail.setRows('#list',S.items.map(i=>({Platform:P[i.plat].name,Link:i.url,Views:String(i.views||'')}))));
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>S);
+const start=d=>{if(d&&d.items)S=d;render()};
+hot?.ready?hot.ready(start):start(null);
+}
+</script>
+</body>
+</html>
